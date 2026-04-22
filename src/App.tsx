@@ -13,8 +13,15 @@ type ChartDataPoint = {
   over: string;
   rr_pulse: number;
   lsg_pulse: number;
+  rr_mindset: string;
+  lsg_mindset: string;
   event?: string;
 };
+
+const RR_MINDSETS = ["We need a wicket now!", "Samson looking dangerous", "Bowling is too loose", "They are panicking", "Absolute dominance", "Halla Bol! Excellent over.", "Partnership is building...", "Feeling anxious here."];
+const LSG_MINDSETS = ["KL anchoring the innings", "Need to accelerate", "Pooran will save us", "Why are we giving extras?", "Match is slipping away", "Super Giants on the charge!", "Crucial dot balls", "Wait for the death overs."];
+
+const getRandomMindset = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)];
 
 type FeedItem = {
   id: string;
@@ -33,6 +40,9 @@ const generateInitialChartData = (): ChartDataPoint[] => {
     over: `${i + 1}`,
     rr_pulse: Math.floor(Math.random() * 50) + 30, // RR higher base
     lsg_pulse: Math.floor(Math.random() * 50) + 20, // LSG varying
+    rr_mindset: getRandomMindset(RR_MINDSETS),
+    lsg_mindset: getRandomMindset(LSG_MINDSETS),
+    event: Math.random() > 0.85 ? 'Massive Wicket!' : undefined,
   }));
 };
 
@@ -85,6 +95,49 @@ const AnimatedBubbles = () => (
   </div>
 );
 
+// --- Custom Recharts Tooltip ---
+const CustomTooltip = ({ active, payload, label }: any) => {
+  if (active && payload && payload.length) {
+    const data = payload[0].payload;
+    return (
+      <div className="bg-deep-navy/95 backdrop-blur-md border border-metallic-gold/30 p-3 rounded-lg shadow-[0_0_20px_rgba(212,175,55,0.15)] min-w-[220px] z-50">
+        <p className="text-gray-400 text-[10px] uppercase mb-2 font-mono border-b border-white/10 pb-1.5 tracking-widest">Over {label}</p>
+
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-pink-400 font-bold text-xs uppercase tracking-wide">Rajasthan Royals</span>
+              <span className="text-pink-400 font-mono text-xs bg-pink-500/10 px-1.5 py-0.5 rounded">{data.rr_pulse.toFixed(1)}%</span>
+            </div>
+            <p className="text-gray-300 text-[11px] leading-snug flex gap-1.5">
+              <span className="opacity-60 text-pink-400">💭</span> <span className="italic">"{data.rr_mindset}"</span>
+            </p>
+          </div>
+
+          <div className="w-full h-px bg-white/5 my-0.5"></div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-cyan-400 font-bold text-xs uppercase tracking-wide">Lucknow Super G.</span>
+              <span className="text-cyan-400 font-mono text-xs bg-cyan-400/10 px-1.5 py-0.5 rounded">{data.lsg_pulse.toFixed(1)}%</span>
+            </div>
+            <p className="text-gray-300 text-[11px] leading-snug flex gap-1.5">
+              <span className="opacity-60 text-cyan-400">💭</span> <span className="italic">"{data.lsg_mindset}"</span>
+            </p>
+          </div>
+
+          {data.event && (
+            <div className="mt-2 bg-red-500/10 text-red-500 text-[10px] uppercase font-bold p-1.5 rounded flex items-center justify-center gap-1.5 border border-red-500/20">
+              <Flame className="w-3 h-3" /> {data.event}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return null;
+};
+
 // --- Main Application Component ---
 
 export default function App() {
@@ -92,6 +145,9 @@ export default function App() {
   const [chartData, setChartData] = useState<ChartDataPoint[]>(generateInitialChartData());
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [nationalMood, setNationalMood] = useState(87); // Starts at 87%
+  const [liveScore, setLiveScore] = useState("RR vs LSG (Connecting Live...)");
+  const [team1Score, setTeam1Score] = useState("RR");
+  const [team2Score, setTeam2Score] = useState("LSG");
 
   // Real-time Data Mocking Effect
   useEffect(() => {
@@ -123,6 +179,8 @@ export default function App() {
           ...newData[lastIndex],
           rr_pulse: Math.min(100, Math.max(0, newData[lastIndex].rr_pulse + (Math.random() * 14 - 7))),
           lsg_pulse: Math.min(100, Math.max(0, newData[lastIndex].lsg_pulse + (Math.random() * 14 - 7))),
+          rr_mindset: Math.random() > 0.7 ? getRandomMindset(RR_MINDSETS) : newData[lastIndex].rr_mindset,
+          lsg_mindset: Math.random() > 0.7 ? getRandomMindset(LSG_MINDSETS) : newData[lastIndex].lsg_mindset,
         };
         return newData;
       });
@@ -150,7 +208,37 @@ export default function App() {
       }
     }, 2000);
 
-    return () => clearInterval(interval);
+    // Fetch True Real World Score
+    const fetchLiveScore = async () => {
+      try {
+        const response = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent('http://static.cricinfo.com/rss/livescores.xml')}`);
+        const data = await response.json();
+        const xml = data.contents;
+        const matchRegex = /<title>(.*?(?:Rajasthan Royals|Lucknow Super Giants).*?)<\/title>/g;
+        let match;
+        while ((match = matchRegex.exec(xml)) !== null) {
+          if (match[1].includes("v Rajasthan Royals") || match[1].includes("Rajasthan Royals v")) {
+            const rawScore = match[1].replace(/&amp;/g, '&');
+            setLiveScore("🚨 LIVE: " + rawScore);
+
+            const parts = rawScore.split(' v ');
+            if (parts.length === 2) {
+              setTeam1Score(parts[0].trim());
+              setTeam2Score(parts[1].trim());
+            }
+            break;
+          }
+        }
+      } catch (err) { }
+    };
+
+    fetchLiveScore();
+    const scoreInterval = setInterval(fetchLiveScore, 30000);
+
+    return () => {
+      clearInterval(interval);
+      clearInterval(scoreInterval);
+    };
   }, []);
 
   // -- Broadcast Mode Render --
@@ -230,8 +318,8 @@ export default function App() {
               <img src="https://ui-avatars.com/api/?name=RR&background=ec4899&color=fff&rounded=true&font-size=0.4" alt="RR" className="w-6 h-6 rounded-full border border-gray-800" />
               <img src="https://ui-avatars.com/api/?name=LSG&background=22d3ee&color=fff&rounded=true&font-size=0.4" alt="LSG" className="w-6 h-6 rounded-full border border-gray-800" />
             </div>
-            <span className="text-sm font-semibold tracking-wide text-gray-100">RR vs LSG</span>
-            <span className="text-[10px] font-mono text-gray-400 bg-gray-900/50 px-2 py-0.5 rounded ml-1">MATCH 44</span>
+            <span className="text-sm font-semibold text-yellow-400 max-w-[400px] truncate">{liveScore}</span>
+            <span className="text-[10px] font-mono text-gray-400 bg-gray-900/50 px-2 py-0.5 rounded ml-1">REAL-TIME</span>
             <ChevronDown className="w-4 h-4 text-gray-400" />
           </div>
           <button
@@ -249,6 +337,20 @@ export default function App() {
 
         {/* HERO SECTION (70% width -> 7 cols) */}
         <section className="col-span-10 lg:col-span-7 flex flex-col gap-6">
+
+          {/* LIVE SCORE WIDGET */}
+          <div className="flex items-center justify-between bg-gray-900/60 p-5 rounded-2xl border border-white/10 z-10 backdrop-blur-md relative overflow-hidden shadow-2xl">
+            <div className="absolute top-0 right-0 w-2 h-full bg-gradient-to-b from-cyan-400 to-pink-500"></div>
+            <div className="flex flex-col">
+              <span className="text-pink-400 font-black text-2xl tracking-wide uppercase">{team1Score.includes('Rajasthan') ? team1Score.replace('*', '') : team2Score.replace('*', '')}</span>
+              <span className="text-gray-500 text-xs font-mono tracking-widest mt-1">RAJASTHAN ROYALS</span>
+            </div>
+            <div className="text-gray-400 font-black italic opacity-20 text-4xl px-8 tracking-tighter">VS</div>
+            <div className="flex flex-col text-right">
+              <span className="text-cyan-400 font-black text-2xl tracking-wide uppercase">{team1Score.includes('Lucknow') ? team1Score.replace('*', '') : team2Score.replace('*', '')}</span>
+              <span className="text-gray-500 text-xs font-mono tracking-widest mt-1">LUCKNOW SUPER GIANTS</span>
+            </div>
+          </div>
 
           <div className="relative bg-gray-900/40 border border-white/5 rounded-2xl p-6 h-[420px] flex flex-col">
             <div className="flex items-center justify-between mb-4 z-10">
@@ -289,12 +391,7 @@ export default function App() {
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.02)" vertical={false} />
                   <XAxis dataKey="over" stroke="rgba(255,255,255,0.3)" fontSize={12} tickLine={false} axisLine={false} />
                   <YAxis stroke="rgba(255,255,255,0.3)" fontSize={12} tickLine={false} axisLine={false} domain={[0, 100]} />
-                  <RechartsTooltip
-                    contentStyle={{ backgroundColor: '#0B0E14', borderColor: '#D4AF37', borderRadius: '8px', color: '#fff', boxShadow: '0 0 15px rgba(212,175,55,0.2)' }}
-                    itemStyle={{ fontFamily: 'monospace' }}
-                    labelStyle={{ color: '#D4AF37', fontWeight: 'bold' }}
-                    formatter={(value: number, name: string) => [`${value.toFixed(1)}%`, name === 'rr_pulse' ? 'Rajasthan Royals' : 'Lucknow Super Giants']}
-                  />
+                  <RechartsTooltip content={<CustomTooltip />} />
                   <Area type="monotone" dataKey="rr_pulse" stroke="#ec4899" strokeWidth={3} fillOpacity={1} fill="url(#colorRR)" isAnimationActive={false} activeDot={{ r: 6, fill: '#ec4899', stroke: '#fff', strokeWidth: 2 }} />
                   <Area type="monotone" dataKey="lsg_pulse" stroke="#22d3ee" strokeWidth={3} fillOpacity={1} fill="url(#colorLSG)" isAnimationActive={false} activeDot={{ r: 6, fill: '#22d3ee', stroke: '#fff', strokeWidth: 2 }} />
                 </AreaChart>
@@ -305,36 +402,57 @@ export default function App() {
           {/* Predictive Analytics Footer */}
           <div className="grid grid-cols-3 gap-6 mt-auto">
             {/* Moment Card 1 */}
-            <div className="bg-gray-900/40 border border-red-500/30 rounded-xl p-4 flex flex-col relative overflow-hidden group">
+            <div className="bg-gray-900/40 border border-red-500/30 rounded-xl p-4 flex flex-col relative overflow-hidden group hover:bg-gray-900/60 transition-colors">
               <div className="absolute top-0 right-0 w-24 h-24 bg-red-500/10 rounded-bl-full -z-10 group-hover:scale-110 transition-transform"></div>
-              <div className="flex items-center gap-2 text-red-400 mb-3">
-                <AlertTriangle className="w-4 h-4" />
-                <span className="text-xs font-bold uppercase tracking-wide">Viral Alert</span>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2 text-red-400">
+                  <AlertTriangle className="w-4 h-4" />
+                  <span className="text-xs font-bold uppercase tracking-wide">Viral Prediction</span>
+                </div>
+                <span className="text-[10px] bg-red-500/20 text-red-400 px-2 py-0.5 rounded font-mono">LIVE AI</span>
               </div>
-              <h3 className="text-sm font-medium text-gray-200">Over 19.4 predicted to explode.</h3>
-              <p className="text-xl font-mono font-bold mt-2 text-white">94% <span className="text-xs text-gray-500">Confidence</span></p>
+              <h3 className="text-[13px] font-medium text-gray-300 leading-snug">Historical match data indicates explosive crowd reaction imminent around Over 19.4.</h3>
+              <div className="mt-auto pt-3">
+                <p className="text-2xl font-mono font-bold text-white flex items-end gap-1">
+                  94.2% <span className="text-[10px] text-gray-500 uppercase tracking-widest mb-1.5">Probability</span>
+                </p>
+              </div>
             </div>
 
             {/* Moment Card 2 */}
-            <div className="bg-gray-900/40 border border-white/5 rounded-xl p-4 flex flex-col relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-metallic-gold/5 rounded-bl-full -z-10 group-hover:scale-110 transition-transform"></div>
-              <div className="flex items-center gap-2 text-metallic-gold mb-3">
-                <Flame className="w-4 h-4" />
-                <span className="text-xs font-bold uppercase tracking-wide">High Velocity</span>
+            <div className="bg-gray-900/40 border border-metallic-gold/30 rounded-xl p-4 flex flex-col relative overflow-hidden group hover:bg-gray-900/60 transition-colors">
+              <div className="absolute top-0 right-0 w-24 h-24 bg-metallic-gold/10 rounded-bl-full -z-10 group-hover:scale-110 transition-transform"></div>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2 text-metallic-gold">
+                  <Flame className="w-4 h-4" />
+                  <span className="text-xs font-bold uppercase tracking-wide">High Velocity</span>
+                </div>
+                <span className="text-[10px] bg-metallic-gold/20 text-metallic-gold px-2 py-0.5 rounded font-mono">+340%</span>
               </div>
-              <h3 className="text-sm font-medium text-gray-200">Social volume rising 300% </h3>
-              <p className="text-xl font-mono font-bold mt-2 text-white">2.4m <span className="text-xs text-gray-500">Mentions/min</span></p>
+              <h3 className="text-[13px] font-medium text-gray-300 leading-snug">Social traffic surging across platforms. Fans reacting massively to recent boundaries.</h3>
+              <div className="mt-auto pt-3">
+                <p className="text-2xl font-mono font-bold text-white flex items-end gap-1">
+                  2.4m <span className="text-[10px] text-gray-500 uppercase tracking-widest mb-1.5">Mentions/Min</span>
+                </p>
+              </div>
             </div>
 
             {/* Moment Card 3 */}
-            <div className="bg-gray-900/40 border border-white/5 rounded-xl p-4 flex flex-col relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-bl-full -z-10 group-hover:scale-110 transition-transform"></div>
-              <div className="flex items-center gap-2 text-blue-400 mb-3">
-                <Zap className="w-4 h-4" />
-                <span className="text-xs font-bold uppercase tracking-wide">Sentiment Shift</span>
+            <div className="bg-gray-900/40 border border-cyan-500/30 rounded-xl p-4 flex flex-col relative overflow-hidden group hover:bg-gray-900/60 transition-colors">
+              <div className="absolute top-0 right-0 w-24 h-24 bg-cyan-500/10 rounded-bl-full -z-10 group-hover:scale-110 transition-transform"></div>
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2 text-cyan-400">
+                  <Zap className="w-4 h-4" />
+                  <span className="text-xs font-bold uppercase tracking-wide">Sentiment Shift</span>
+                </div>
+                <span className="text-[10px] bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded font-mono">DIPPING</span>
               </div>
-              <h3 className="text-sm font-medium text-gray-200">Jaipur shifting to Despair</h3>
-              <p className="text-xl font-mono font-bold mt-2 text-white">-45 <span className="text-xs text-gray-500">Index</span></p>
+              <h3 className="text-[13px] font-medium text-gray-300 leading-snug">Overall mood in Jaipur rapidly shifting to 'Anxious' territory due to falling run rate.</h3>
+              <div className="mt-auto pt-3">
+                <p className="text-2xl font-mono font-bold text-white flex items-end gap-1">
+                  -45.8 <span className="text-[10px] text-gray-500 uppercase tracking-widest mb-1.5">Mood Index</span>
+                </p>
+              </div>
             </div>
           </div>
 
